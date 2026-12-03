@@ -13,8 +13,10 @@ options = HandLandmarkerOptions(
   num_hands = 2
 )
 
+INDEX_FINGER = [(0, 5), (5, 6), (6, 7), (7, 8)]
+
 def to_pixel(landmark, width, height):
-  
+  return int((1 - landmark.x) * width), int(landmark.y * height) # 1 - x because the mediapipe image is flipped from the one displayed
 
 cap = cv2.VideoCapture(0) # the index '0' refers to the main camera of the laptop
                           # if there were other cameras connected via USB, the index would be 1 possibly
@@ -52,12 +54,15 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
     
     height, width, _ = mirror_frame.shape                                  
     for i, hand in enumerate(result.hand_landmarks):
-      normx, normy = hand[8].x, hand[8].y # index 8 is related to the the tip of the index finger
+      for a, b in INDEX_FINGER: # line loop
+        coorda, coordb = to_pixel(hand[a], width, height), to_pixel(hand[b], width, height)
+        cv2.line(mirror_frame, coorda, coordb, (255, 255, 0), 2)
       
-      hand = result.handedness[i][0].category_name # obtains the guess of which hand is shown
+      for landmark in hand: # dot loop
+        coord = to_pixel(landmark, width, height)
       
-      x, y = int(normx * width), int(normy * height)
-      print(f"{hand} ({x},{y})")
+        cv2.circle(mirror_frame, coord , 5, (255, 0, 0), 2) # draws a circle with frame, coords, radius, color, thickness
+        # thickness = -1 means it's filled
       
     
     cv2.imshow("test", mirror_frame)  # shows capture (actually queues the frame)
