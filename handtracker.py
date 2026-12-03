@@ -6,6 +6,7 @@ BaseOptions = mp.tasks.BaseOptions
 HandLandmarker = mp.tasks.vision.HandLandmarker
 HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
 RunningMode = mp.tasks.vision.RunningMode
+HandLandmarkerConnections = mp.tasks.vision.HandLandmarksConnections
 
 options = HandLandmarkerOptions(
   base_options=BaseOptions(model_asset_path=str(Path(__file__).parent / "hand_landmarker.task")),
@@ -13,7 +14,7 @@ options = HandLandmarkerOptions(
   num_hands = 2
 )
 
-INDEX_FINGER = [(0, 5), (5, 6), (6, 7), (7, 8)]
+HAND_LINES = HandLandmarkerConnections.HAND_CONNECTIONS
 
 def to_pixel(landmark, width, height):
   return int((1 - landmark.x) * width), int(landmark.y * height) # 1 - x because the mediapipe image is flipped from the one displayed
@@ -54,9 +55,9 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
     
     height, width, _ = mirror_frame.shape                                  
     for i, hand in enumerate(result.hand_landmarks):
-      for a, b in INDEX_FINGER: # line loop
-        coorda, coordb = to_pixel(hand[a], width, height), to_pixel(hand[b], width, height)
-        cv2.line(mirror_frame, coorda, coordb, (255, 255, 0), 2)
+      for connection in HAND_LINES: # line loop
+        coord_srt, coord_end = to_pixel(hand[connection.start], width, height), to_pixel(hand[connection.end], width, height)
+        cv2.line(mirror_frame, coord_srt, coord_end, (255, 255, 0), 2)
       
       for landmark in hand: # dot loop
         coord = to_pixel(landmark, width, height)
