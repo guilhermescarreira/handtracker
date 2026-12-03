@@ -1,4 +1,4 @@
-import cv2, sys
+import cv2, sys, time
 import mediapipe as mp
 from pathlib import Path
 
@@ -24,6 +24,8 @@ if ok:
   print(frame.shape)
 
 with HandLandmarker.create_from_options(options) as landmarker: # handmarker model loads
+  start = time.monotonic()
+  
   while True:
     ok, frame = cap.read()  # "reads" the capture to see if it was successful (ok) and get the capture (frame)
     
@@ -31,6 +33,16 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
       break
     
     mirror_frame = cv2.flip(frame, 1) # 0 flips vertically; any positive flips horizontally; any negative flips both
+    
+    rgbframe = cv2.cvtColor(mirror_frame, cv2.COLOR_BGR2RGB) # converts capture BGR color format into used RGB format
+    
+    image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgbframe)
+    
+    current = time.monotonic()
+    dilated = int((current - start) * 1000) # time since beginning
+    
+    result = landmarker.detect_for_video(image, dilated)
+    print(len(result.hand_landmarks)) # prints number of hands on screen
     
     cv2.imshow("test", mirror_frame)  # shows capture (actually queues the frame)
     key = cv2.waitKey(25)   # the argument is how many ms it takes for the capture to be fixed on screen
