@@ -14,6 +14,11 @@ options = HandLandmarkerOptions(
   num_hands = 2
 )
 
+font = cv2.FONT_HERSHEY_COMPLEX
+scale = 0.8
+thickness = 1
+pad = 6
+offset = 20
 HAND_LINES = HandLandmarkerConnections.HAND_CONNECTIONS
 
 def to_pixel(landmark, width, height):
@@ -55,6 +60,8 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
     
     height, width, _ = mirror_frame.shape                                  
     for i, hand in enumerate(result.hand_landmarks):
+      side = (result.handedness[i][0].category_name).lower()
+            
       for connection in HAND_LINES: # line loop
         coord_srt, coord_end = to_pixel(hand[connection.start], width, height), to_pixel(hand[connection.end], width, height)
         cv2.line(mirror_frame, coord_srt, coord_end, (255, 255, 0), 2)
@@ -64,6 +71,16 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
       
         cv2.circle(mirror_frame, coord , 5, (255, 0, 0), 2) # draws a circle with frame, coords, radius, color, thickness
         # thickness = -1 means it's filled
+      
+      ## hand text
+      (text_w, text_h), baseline = cv2.getTextSize(side, font, scale, thickness) # rectangle proportions
+      
+      wx, wy = to_pixel(hand[0], width, height)
+      top_left = (wx, wy + offset)
+      bottom_right = (top_left[0] + text_w + 2 * pad, top_left[1] + text_h + baseline + 2 * pad)
+      cv2.rectangle(mirror_frame, top_left, bottom_right, (255, 0, 0), -1) # blue rectangle
+      text_pos = (top_left[0] + pad, top_left[1] + pad + text_h)
+      cv2.putText(mirror_frame, side, text_pos, font, scale, (255, 255, 255), thickness) # white text (which hand)
       
     
     cv2.imshow("test", mirror_frame)  # shows capture (actually queues the frame)
