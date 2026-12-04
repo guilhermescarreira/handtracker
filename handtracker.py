@@ -3,33 +3,59 @@ import mediapipe as mp
 from pathlib import Path
 
 ### HAND LANDMARKS
-# 0 -> wrist
-# 1-2-3-4 -> thumb (cmc, mcp, ip, tip)
-# 5-6-7-8 -> index (mcp, pip, dip, tip)
-# 9-10-11-12 -> middle (mcp, pip, dip, tip)
+# 0           -> wrist
+# 1-2-3-4     -> thumb (cmc, mcp, ip, tip)
+# 5-6-7-8     -> index (mcp, pip, dip, tip)
+# 9-10-11-12  -> middle (mcp, pip, dip, tip)
 # 13-14-15-16 -> ring (mcp, pip, dip, tip)
 # 17-18-19-20 -> pinky (mcp, pip, dip, tip)
+### GLOSSARY
+# CMC = carpometacarpal (connects wrist bones [carpals] to long hand bones [metacarpals])
+# MCP = metacarpophalangeal (where palm meets first finger bone [proximal phalanx])
+# PIP = proximal interphalangeal (middle joint between proximal and middle finger bones)
+# DIP = distal interphalangeal (joint closest to fingertips between middle and end finger bones)
+# IP  = interphalangeal (single joint in thumb)
+# TIP = finger tips
+###
 
+# aliases simpler names to the API's actual names
 BaseOptions = mp.tasks.BaseOptions
 HandLandmarker = mp.tasks.vision.HandLandmarker
 HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
 RunningMode = mp.tasks.vision.RunningMode
 HandLandmarkerConnections = mp.tasks.vision.HandLandmarksConnections
 
+# mediapipe options: where to load the model from, what mode should it run on (IMAGE, VIDEO, LIVESTREAM) and number of hands
 options = HandLandmarkerOptions(
   base_options=BaseOptions(model_asset_path=str(Path(__file__).parent / "hand_landmarker.task")),
   running_mode=RunningMode.VIDEO,
   num_hands = 2
 )
 
+# variables for the text overlay
 FONT = cv2.FONT_HERSHEY_COMPLEX
 SCALE = 0.8
 THICKNESS = 1
 PAD = 6
 OFFSET = 20
+
+# hand lines (first ones has palm lines; second one has straight lines from wrist to mcp)
 HAND_LINES = HandLandmarkerConnections.HAND_CONNECTIONS
+NEW_HAND_LINES = HandLandmarkerConnections.HAND_INDEX_FINGER_CONNECTIONS \
+                  + HandLandmarkerConnections.HAND_MIDDLE_FINGER_CONNECTIONS \
+                  + HandLandmarkerConnections.HAND_RING_FINGER_CONNECTIONS \
+                  + HandLandmarkerConnections.HAND_PINKY_FINGER_CONNECTIONS \
+                  + HandLandmarkerConnections.HAND_THUMB_CONNECTIONS
+                  
+NEW_HAND_LINES.append(HandLandmarkerConnections.Connection(start=0, end=1))
+NEW_HAND_LINES.append(HandLandmarkerConnections.Connection(start=0, end=5))
+NEW_HAND_LINES.append(HandLandmarkerConnections.Connection(start=0, end=9))
+NEW_HAND_LINES.append(HandLandmarkerConnections.Connection(start=0, end=13))
+NEW_HAND_LINES.append(HandLandmarkerConnections.Connection(start=0, end=17))
+
+# finger comparisons to know if they are up or not
 FINGERS = [(8, 6), (12, 10), (16, 14), (20, 18)]
-D12_SALUTE = [True, True, True, False, False]
+D12_SALUTE = [True, True, True, False, False] # index, middle and ring fingers up (pinky and thumb down)
 
 SONG = str(Path(__file__).parent / "hg_whistle.wav")
 
@@ -51,7 +77,7 @@ def fingers_up(points):
     pip_p = points[pip]
     fingers.append(math.dist(wrist, tip_p) > math.dist(wrist, pip_p))
   
-  pinky_mcp = points[17] # the thumb bends towards the pinky base (not really the wrist)
+  pinky_mcp = points[17] # the thumb bends towards the pinky base (not the wrist)
   thumb_tip = points[4]
   thumb_ip = points[3]
   fingers.append(math.dist(pinky_mcp, thumb_tip) > math.dist(pinky_mcp, thumb_ip))
@@ -63,10 +89,6 @@ cap = cv2.VideoCapture(0) # the index '0' refers to the main camera of the lapto
 
 if not cap.isOpened():
   sys.exit("Error while opening the camera")
-  
-ok, frame = cap.read()  # "reads" the capture to see if it was successful (ok) and get the capture (frame)
-if ok:
-  print(frame.shape)
 
 with HandLandmarker.create_from_options(options) as landmarker: # handmarker model loads
   start = time.monotonic()
@@ -82,7 +104,7 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
     mirror_frame = cv2.flip(frame, 1) # 0 flips vertically; any positive flips horizontally; any negative flips both
     
     rgbframe = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB) # converts capture BGR color format into used RGB format
-                                                      # sending original (non-flipped) image to mediapipe for correctness of handedness
+                                                      # sending original (non-flipped) image to mediapipe for correct hands
     
     image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgbframe)
     
@@ -90,22 +112,22 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
     timestamp_ms = int((current - start) * 1000) # time since beginning
     
     result = landmarker.detect_for_video(image, timestamp_ms)
-    #print(len(result.hand_landmarks))     # prints number of hands on screen
+    #print(len(result.hand_landmarks))    # prints number of hands on screen
                                           # result.hand_landmarks[i] are the 21 points of hand i
-                                          # result.handedness[i] whether hand i is left or right
+                                          # result.handedness[i] whether hand i is 'left' or 'right'
     
     height, width, _ = mirror_frame.shape
     salute_now = False
-    seen = set()                           
+    seen = set() # checks if hand is seen in current frame (if not, the previous landmarks are dropped)                           
     for i, hand in enumerate(result.hand_landmarks):
       
       side = (result.handedness[i][0].category_name).lower()
       
-      seen.add(side)
+      seen.add(side) # 'side' [left|right] hand seen
       
-      # smoothing
+      ## SMOOTHING
       prev = []
-      if side in previous_landmarks: prev = previous_landmarks[side]
+      if side in previous_landmarks: prev = previous_landmarks[side] # obtain landmarks from previous frame
       
       points = []
       for j, landmark in enumerate(hand): # smoothing loop
@@ -122,37 +144,39 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
       
       previous_landmarks[side] = points  
       
-      for connection in HAND_LINES: # line loop
+      ## BONE LINES
+      for connection in NEW_HAND_LINES: # line loop
         coord_srt, coord_end = points[connection.start], points[connection.end]
         cv2.line(mirror_frame, to_int(coord_srt), to_int(coord_end), (255, 255, 0), 2)
       
+      ## JOINT DOTS
       for point in points: # dot loop
         cv2.circle(mirror_frame, to_int(point) , 5, (255, 0, 0), 2) # draws a circle with frame, coords, radius, color, thickness
         # thickness = -1 means it's filled
       
-      fingers = fingers_up(points)
+      fingers = fingers_up(points) # checks which fingers are up or down
         
-      ## hand text
+      ## HAND TEXT
       text = side + ' ' + str(sum(fingers))
       
       if fingers == D12_SALUTE:
         salute_now = True
         text += ' HG'
     
-      (text_w, text_h), baseline = cv2.getTextSize(text, FONT, SCALE, THICKNESS) # rectangle proportions
+      (text_w, text_h), baseline = cv2.getTextSize(text, FONT, SCALE, THICKNESS) # text proportions to know background box size
       
       wx, wy = to_int(points[0])
       top_left = (wx, wy + OFFSET)
       bottom_right = (top_left[0] + text_w + 2 * PAD, top_left[1] + text_h + baseline + 2 * PAD)
       cv2.rectangle(mirror_frame, top_left, bottom_right, (255, 0, 0), -1) # blue rectangle
       text_pos = (top_left[0] + PAD, top_left[1] + PAD + text_h)
-      cv2.putText(mirror_frame, text, text_pos, FONT, SCALE, (255, 255, 255), THICKNESS) # white text (which hand)
+      cv2.putText(mirror_frame, text, text_pos, FONT, SCALE, (255, 255, 255), THICKNESS) # white text (which hand + # fingers)
     
-    for st_side in list(previous_landmarks):
+    for st_side in list(previous_landmarks): # cleaning previous landmarks if hand not seen in current frame
       if st_side not in seen:
         previous_landmarks.pop(st_side)
     
-    if salute_now and not was_saluting:
+    if salute_now and not was_saluting: # avoids start playing song if hand stays in salute pose
       winsound.PlaySound(SONG, winsound.SND_FILENAME | winsound.SND_ASYNC)
     was_saluting = salute_now
     
