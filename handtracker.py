@@ -33,22 +33,27 @@ D12_SALUTE = [True, True, True, False, False]
 
 SONG = str(Path(__file__).parent / "hg_whistle.wav")
 
-def to_pixel(landmark, width, height):
-  return int((1 - landmark.x) * width), int(landmark.y * height) # 1 - x because the mediapipe image is flipped from the one displayed
+ALPHA = 0.8 # used for exponential moving average
 
-def fingers_up(hand, width, height):
+def to_pixel(landmark, width, height):
+  return (1 - landmark.x) * width, landmark.y * height # 1 - x because the mediapipe image is flipped from the one displayed
+
+def to_int(landmark):
+  return int(landmark[0]), int(landmark[1])
+
+def fingers_up(points):
   # order will be: index, middle, ring, pinky and thumb
-  wrist = to_pixel(hand[0], width, height)
+  wrist = points[0]
   
   fingers = []
   for tip, pip in FINGERS:
-    tip_p = to_pixel(hand[tip], width, height)
-    pip_p = to_pixel(hand[pip], width, height)
+    tip_p = points[tip]
+    pip_p = points[pip]
     fingers.append(math.dist(wrist, tip_p) > math.dist(wrist, pip_p))
   
-  pinky_mcp = to_pixel(hand[17], width, height) # the thumb bends towards the pinky base (not really the wrist)
-  thumb_tip = to_pixel(hand[4], width, height)
-  thumb_ip = to_pixel(hand[3], width, height)
+  pinky_mcp = points[17] # the thumb bends towards the pinky base (not really the wrist)
+  thumb_tip = points[4]
+  thumb_ip = points[3]
   fingers.append(math.dist(pinky_mcp, thumb_tip) > math.dist(pinky_mcp, thumb_ip))
   
   return fingers
@@ -66,6 +71,8 @@ if ok:
 with HandLandmarker.create_from_options(options) as landmarker: # handmarker model loads
   start = time.monotonic()
   was_saluting = False
+  previous_landmarks = {}
+  
   while True:
     ok, frame = cap.read()  # "reads" the capture to see if it was successful (ok) and get the capture (frame)
     
@@ -88,23 +95,44 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
                                           # result.handedness[i] whether hand i is left or right
     
     height, width, _ = mirror_frame.shape
-    salute_now = False                                  
+    salute_now = False
+    seen = set()                           
     for i, hand in enumerate(result.hand_landmarks):
       
-      for connection in HAND_LINES: # line loop
-        coord_srt, coord_end = to_pixel(hand[connection.start], width, height), to_pixel(hand[connection.end], width, height)
-        cv2.line(mirror_frame, coord_srt, coord_end, (255, 255, 0), 2)
+      side = (result.handedness[i][0].category_name).lower()
       
-      for landmark in hand: # dot loop
+      seen.add(side)
+      
+      # smoothing
+      prev = []
+      if side in previous_landmarks: prev = previous_landmarks[side]
+      
+      points = []
+      for j, landmark in enumerate(hand): # smoothing loop
         coord = to_pixel(landmark, width, height)
-      
-        cv2.circle(mirror_frame, coord , 5, (255, 0, 0), 2) # draws a circle with frame, coords, radius, color, thickness
-        # thickness = -1 means it's filled
         
-      fingers = fingers_up(hand, width, height)
+        if side in previous_landmarks: 
+          oldcoord = prev[j]
+        
+          smoothcoordx = ALPHA * coord[0] + (1 - ALPHA) * oldcoord[0]
+          smoothcoordy = ALPHA * coord[1] + (1 - ALPHA) * oldcoord[1]
+          coord = (smoothcoordx, smoothcoordy)
+          
+        points.append(coord) # smoothed points (used rather than 'hand')
+      
+      previous_landmarks[side] = points  
+      
+      for connection in HAND_LINES: # line loop
+        coord_srt, coord_end = points[connection.start], points[connection.end]
+        cv2.line(mirror_frame, to_int(coord_srt), to_int(coord_end), (255, 255, 0), 2)
+      
+      for point in points: # dot loop
+        cv2.circle(mirror_frame, to_int(point) , 5, (255, 0, 0), 2) # draws a circle with frame, coords, radius, color, thickness
+        # thickness = -1 means it's filled
+      
+      fingers = fingers_up(points)
         
       ## hand text
-      side = (result.handedness[i][0].category_name).lower()
       text = side + ' ' + str(sum(fingers))
       
       if fingers == D12_SALUTE:
@@ -113,13 +141,17 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
     
       (text_w, text_h), baseline = cv2.getTextSize(text, FONT, SCALE, THICKNESS) # rectangle proportions
       
-      wx, wy = to_pixel(hand[0], width, height)
+      wx, wy = to_int(points[0])
       top_left = (wx, wy + OFFSET)
       bottom_right = (top_left[0] + text_w + 2 * PAD, top_left[1] + text_h + baseline + 2 * PAD)
       cv2.rectangle(mirror_frame, top_left, bottom_right, (255, 0, 0), -1) # blue rectangle
       text_pos = (top_left[0] + PAD, top_left[1] + PAD + text_h)
       cv2.putText(mirror_frame, text, text_pos, FONT, SCALE, (255, 255, 255), THICKNESS) # white text (which hand)
-      
+    
+    for st_side in list(previous_landmarks):
+      if st_side not in seen:
+        previous_landmarks.pop(st_side)
+    
     if salute_now and not was_saluting:
       winsound.PlaySound(SONG, winsound.SND_FILENAME | winsound.SND_ASYNC)
     was_saluting = salute_now

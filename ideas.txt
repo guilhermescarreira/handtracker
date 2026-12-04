@@ -1,0 +1,8 @@
+FEATURES
+- pinch detector
+- palm detector
+- air drawing
+
+FIXES
+- fix thumb counting when thump is up but tilted towards palm
+- Hunger Games should only play if hand is facing the camera and the fingers are upright
