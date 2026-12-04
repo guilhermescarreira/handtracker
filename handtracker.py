@@ -60,6 +60,8 @@ D12_SALUTE = [True, True, True, False, False] # index, middle and ring fingers u
 SONG = str(Path(__file__).parent / "hg_whistle.wav")
 
 ALPHA = 0.8 # used for exponential moving average
+PINCH_THRESHOLD_MIN = 0.17
+PINCH_THRESHOLD_MAX = 0.23
 
 def to_pixel(landmark, width, height):
   return (1 - landmark.x) * width, landmark.y * height # 1 - x because the mediapipe image is flipped from the one displayed
@@ -94,6 +96,7 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
   start = time.monotonic()
   was_saluting = False
   previous_landmarks = {}
+  pinching = {}
   
   while True:
     ok, frame = cap.read()  # "reads" the capture to see if it was successful (ok) and get the capture (frame)
@@ -155,6 +158,23 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
         # thickness = -1 means it's filled
       
       fingers = fingers_up(points) # checks which fingers are up or down
+      
+      ## PINCH DETECTOR
+      pinch = math.dist(points[4], points[8]) # distance between thumb tip and index tip
+      reference_w = math.dist(points[5], points[17]) # distance between index knuckle and pinky knuckle (stable when pinching)
+      reference_h = math.dist(points[0], points[9]) # distance between wrist and middle knuckle (stable if hand sideways)
+      reference = max(reference_w, reference_h)
+      ratio = pinch / reference
+      #print(round(ratio, 2))
+      if ratio < PINCH_THRESHOLD_MIN: # pinch only happens below a certain threshold
+        pinching[side] = True
+      elif ratio > PINCH_THRESHOLD_MAX: # pinch dot only disappears if it raises above a different threshold (to not flicker on a single threshold)
+        pinching[side] = False
+      if pinching.get(side, False):
+        mid_pinchx = (points[4][0] + points[8][0])/2
+        mid_pinchy = (points[4][1] + points[8][1])/2
+        mid_pinch = (mid_pinchx, mid_pinchy)
+        cv2.circle(mirror_frame, to_int(mid_pinch) , 5, (0, 0, 255), 2) # draw middle point between thumb tip and index tip
         
       ## HAND TEXT
       text = side + ' ' + str(sum(fingers))
@@ -175,6 +195,7 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
     for st_side in list(previous_landmarks): # cleaning previous landmarks if hand not seen in current frame
       if st_side not in seen:
         previous_landmarks.pop(st_side)
+        pinching[st_side] = False
     
     if salute_now and not was_saluting: # avoids start playing song if hand stays in salute pose
       winsound.PlaySound(SONG, winsound.SND_FILENAME | winsound.SND_ASYNC)
