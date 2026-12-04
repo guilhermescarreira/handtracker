@@ -1,6 +1,7 @@
 import cv2, sys, time, math, winsound
 import mediapipe as mp
 from pathlib import Path
+import numpy as np
 
 ### HAND LANDMARKS
 # 0           -> wrist
@@ -60,8 +61,15 @@ D12_SALUTE = [True, True, True, False, False] # index, middle and ring fingers u
 SONG = str(Path(__file__).parent / "hg_whistle.wav")
 
 ALPHA = 0.8 # used for exponential moving average
-PINCH_THRESHOLD_MIN = 0.17
-PINCH_THRESHOLD_MAX = 0.23
+PINCH_THRESHOLD_MIN = 0.17  # threshold minimum
+PINCH_THRESHOLD_MAX = 0.40  # threshold maximum
+
+# button toggle
+show_skeleton = False
+show_label = False
+show_pinch = False
+show_airdrawing = False
+allow_salute = False
 
 def to_pixel(landmark, width, height):
   return (1 - landmark.x) * width, landmark.y * height # 1 - x because the mediapipe image is flipped from the one displayed
@@ -97,12 +105,17 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
   was_saluting = False
   previous_landmarks = {}
   pinching = {}
+  canvas = None
+  prev_pinch = {}
   
   while True:
     ok, frame = cap.read()  # "reads" the capture to see if it was successful (ok) and get the capture (frame)
     
     if not ok:
       break
+    
+    if canvas is None:
+      canvas = np.zeros_like(frame)
     
     mirror_frame = cv2.flip(frame, 1) # 0 flips vertically; any positive flips horizontally; any negative flips both
     
@@ -147,67 +160,93 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
       
       previous_landmarks[side] = points  
       
-      ## BONE LINES
-      for connection in NEW_HAND_LINES: # line loop
-        coord_srt, coord_end = points[connection.start], points[connection.end]
-        cv2.line(mirror_frame, to_int(coord_srt), to_int(coord_end), (255, 255, 0), 2)
-      
-      ## JOINT DOTS
-      for point in points: # dot loop
-        cv2.circle(mirror_frame, to_int(point) , 5, (255, 0, 0), 2) # draws a circle with frame, coords, radius, color, thickness
-        # thickness = -1 means it's filled
+      if show_skeleton:
+        ## BONE LINES
+        for connection in NEW_HAND_LINES: # line loop
+          coord_srt, coord_end = points[connection.start], points[connection.end]
+          cv2.line(mirror_frame, to_int(coord_srt), to_int(coord_end), (255, 255, 0), 2)
+        
+        ## JOINT DOTS
+        for point in points: # dot loop
+          cv2.circle(mirror_frame, to_int(point) , 5, (255, 0, 0), 2) # draws a circle with frame, coords, radius, color, thickness
+          # thickness = -1 means it's filled
       
       fingers = fingers_up(points) # checks which fingers are up or down
       
-      ## PINCH DETECTOR
-      pinch = math.dist(points[4], points[8]) # distance between thumb tip and index tip
-      reference_w = math.dist(points[5], points[17]) # distance between index knuckle and pinky knuckle (stable when pinching)
-      reference_h = math.dist(points[0], points[9]) # distance between wrist and middle knuckle (stable if hand sideways)
-      reference = max(reference_w, reference_h)
-      ratio = pinch / reference
-      #print(round(ratio, 2))
-      if ratio < PINCH_THRESHOLD_MIN: # pinch only happens below a certain threshold
-        pinching[side] = True
-      elif ratio > PINCH_THRESHOLD_MAX: # pinch dot only disappears if it raises above a different threshold (to not flicker on a single threshold)
-        pinching[side] = False
-      if pinching.get(side, False):
-        mid_pinchx = (points[4][0] + points[8][0])/2
-        mid_pinchy = (points[4][1] + points[8][1])/2
-        mid_pinch = (mid_pinchx, mid_pinchy)
-        cv2.circle(mirror_frame, to_int(mid_pinch) , 5, (0, 0, 255), 2) # draw middle point between thumb tip and index tip
+      if show_pinch:
+        ## PINCH DETECTOR
+        pinch = math.dist(points[4], points[8]) # distance between thumb tip and index tip
+        reference_w = math.dist(points[5], points[17]) # distance between index knuckle and pinky knuckle (stable when pinching)
+        reference_h = math.dist(points[0], points[9]) # distance between wrist and middle knuckle (stable if hand sideways)
+        reference = max(reference_w, reference_h)
+        ratio = pinch / reference
+        #print(round(ratio, 2))
+        if ratio < PINCH_THRESHOLD_MIN: # pinch only happens below a certain threshold
+          pinching[side] = True
+        elif ratio > PINCH_THRESHOLD_MAX: # pinch dot only disappears if it raises above a different threshold (to not flicker on a single threshold)
+          pinching[side] = False
+          prev_pinch.pop(side, None)
+        if pinching.get(side, False):
+          mid_pinchx = (points[4][0] + points[8][0])/2
+          mid_pinchy = (points[4][1] + points[8][1])/2
+          mid_pinch = (mid_pinchx, mid_pinchy)
+          cv2.circle(mirror_frame, to_int(mid_pinch) , 5, (0, 255, 0), 2) # draw middle point between thumb tip and index tip
+          
+          if show_airdrawing:
+            ## AIR DRAWING
+            if side in prev_pinch:
+              cv2.line(canvas, to_int(prev_pinch[side]) , to_int(mid_pinch), (0, 255, 0), 2) # draw line between frame pinch dots in canvas
+            prev_pinch[side] = mid_pinch
+      
+      if show_label:  
+        ## HAND TEXT
+        text = side + ' ' + str(sum(fingers))
         
-      ## HAND TEXT
-      text = side + ' ' + str(sum(fingers))
+        if allow_salute:
+          if fingers == D12_SALUTE:
+            salute_now = True
+            text += ' HG'
       
-      if fingers == D12_SALUTE:
-        salute_now = True
-        text += ' HG'
-    
-      (text_w, text_h), baseline = cv2.getTextSize(text, FONT, SCALE, THICKNESS) # text proportions to know background box size
-      
-      wx, wy = to_int(points[0])
-      top_left = (wx, wy + OFFSET)
-      bottom_right = (top_left[0] + text_w + 2 * PAD, top_left[1] + text_h + baseline + 2 * PAD)
-      cv2.rectangle(mirror_frame, top_left, bottom_right, (255, 0, 0), -1) # blue rectangle
-      text_pos = (top_left[0] + PAD, top_left[1] + PAD + text_h)
-      cv2.putText(mirror_frame, text, text_pos, FONT, SCALE, (255, 255, 255), THICKNESS) # white text (which hand + # fingers)
+        (text_w, text_h), baseline = cv2.getTextSize(text, FONT, SCALE, THICKNESS) # text proportions to know background box size
+        
+        wx, wy = to_int(points[0])
+        top_left = (wx, wy + OFFSET)
+        bottom_right = (top_left[0] + text_w + 2 * PAD, top_left[1] + text_h + baseline + 2 * PAD)
+        cv2.rectangle(mirror_frame, top_left, bottom_right, (255, 0, 0), -1) # blue rectangle
+        text_pos = (top_left[0] + PAD, top_left[1] + PAD + text_h)
+        cv2.putText(mirror_frame, text, text_pos, FONT, SCALE, (255, 255, 255), THICKNESS) # white text (which hand + # fingers)
     
     for st_side in list(previous_landmarks): # cleaning previous landmarks if hand not seen in current frame
       if st_side not in seen:
         previous_landmarks.pop(st_side)
         pinching[st_side] = False
+        prev_pinch.pop(st_side, None)
+        
+    if allow_salute:
+      if salute_now and not was_saluting: # avoids start playing song if hand stays in salute pose
+        winsound.PlaySound(SONG, winsound.SND_FILENAME | winsound.SND_ASYNC)
+      was_saluting = salute_now
     
-    if salute_now and not was_saluting: # avoids start playing song if hand stays in salute pose
-      winsound.PlaySound(SONG, winsound.SND_FILENAME | winsound.SND_ASYNC)
-    was_saluting = salute_now
-    
-    cv2.imshow("test", mirror_frame)  # shows capture (actually queues the frame)
+    canvas_frame = cv2.add(mirror_frame, canvas)
+    cv2.imshow("test", canvas_frame)  # shows capture (actually queues the frame)
     key = cv2.waitKey(25)   # the argument is how many ms it takes for the capture to be fixed on screen
                             # "0" (ms) waits until any key is pressed (returns key pressed if needed)
                             # this is what actually draws the capture on screen
     
     if key == ord('q'):
       break
+    elif key == ord('c'):
+      canvas = None
+    elif key == ord('s'):
+      show_skeleton = not show_skeleton
+    elif key == ord('l'):
+      show_label = not show_label
+    elif key == ord('p'):
+      show_pinch = not show_pinch
+    elif key == ord('d'):
+      show_airdrawing = not show_airdrawing
+    elif key == ord('k'):
+      allow_salute = not allow_salute
 
 cap.release() # releases the camera device resource (software and hardware)
 cv2.destroyAllWindows() # closes window opened by imshow
