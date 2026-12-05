@@ -39,6 +39,7 @@ SCALE = 0.8
 THICKNESS = 1
 PAD = 6
 OFFSET = 20
+LINE_HEIGHT = 26
 
 # hand lines (first ones has palm lines; second one has straight lines from wrist to mcp)
 HAND_LINES = HandLandmarkerConnections.HAND_CONNECTIONS
@@ -68,7 +69,7 @@ PINCH_THRESHOLD_MAX = 0.25  # threshold maximum
 show_skeleton = True
 show_label = True
 show_pinch = False
-show_airdrawing = False
+allow_airdrawing = False
 allow_salute = False
 
 def to_pixel(landmark, width, height):
@@ -156,7 +157,7 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
       fingers = fingers_up(points) # checks which fingers are up or down
       is_salute = fingers == D12_SALUTE
       
-      ## PITCHING DETECTION
+      ## PINCHING DETECTION
       pinch = math.dist(points[4], points[8]) # distance between thumb tip and index tip
       reference_w = math.dist(points[5], points[17]) # distance between index knuckle and pinky knuckle (stable when pinching)
       reference_h = math.dist(points[0], points[9]) # distance between wrist and middle knuckle (stable if hand sideways)
@@ -177,7 +178,7 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
       if allow_salute and is_salute:
         salute_now = True
         
-      if show_airdrawing and is_pinching:
+      if allow_airdrawing and is_pinching:
         if side in prev_pinch:
           cv2.line(canvas, to_int(prev_pinch[side]) , to_int(mid_pinch), (0, 255, 0), 2) # draw line between frame pinch dots in canvas
         prev_pinch[side] = mid_pinch
@@ -199,11 +200,9 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
       if show_pinch and is_pinching:
         cv2.circle(mirror_frame, to_int(mid_pinch) , 5, (0, 255, 0), 2) # draw middle point between thumb tip and index tip
       
-      if show_label:  
+      if show_label:
         ## HAND TEXT
         text = side + ' ' + str(sum(fingers))
-        if is_salute: text += ' HG'
-      
         (text_w, text_h), baseline = cv2.getTextSize(text, FONT, SCALE, THICKNESS) # text proportions to know background box size
         
         wx, wy = to_int(points[0])
@@ -224,8 +223,48 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
         winsound.PlaySound(SONG, winsound.SND_FILENAME | winsound.SND_ASYNC)
       was_saluting = salute_now
     
-    canvas_frame = cv2.add(mirror_frame, canvas)
-    cv2.imshow("test", canvas_frame)  # shows capture (actually queues the frame)
+    ## MASK DRAWING
+    drawn = canvas > 0 # True/False for each color channel
+    mask = drawn.any(axis=2) # collapses all color channels into a single channel
+    output = mirror_frame.copy()
+    output[mask] = canvas[mask] # if there is a canvas pixel, the pixel shown is fully from canvas
+    
+    ## STATUS BOX
+    status = [
+      ('s', 'skeleton', show_skeleton),
+      ('l', 'label', show_label),
+      ('p', 'pinch', show_pinch),
+      ('d', 'drawing', allow_airdrawing),
+      ('k', 'salute', allow_salute),
+      ('c', 'clear', None),
+      ('q', 'exit', None)
+    ]
+    
+    lines = []
+    for key, name, value in status:
+      text = f"[{key}] {name:<9}"
+      (w, h), baseline = cv2.getTextSize(text, FONT, SCALE, THICKNESS)
+      lines.append((text, value, w, h))
+      
+    x0 = y0 = 10
+    boxw = max(w for (_, _, w, _) in lines) + 2 * PAD
+    boxh = len(lines) * LINE_HEIGHT + 2 * PAD
+    outputfinal = output.copy()
+    cv2.rectangle(outputfinal, (x0, y0), (x0 + boxw, y0 + boxh), (30, 30, 30), -1)
+    outputfinal = cv2.addWeighted(outputfinal, 0.6, output, 0.4, 0)
+    
+    for n, (text, value, w, h) in enumerate(lines):
+      y = y0 + PAD + h + n * LINE_HEIGHT               # bottom of line n: start at y0, add PAD, add h, then move down n lines
+      if value:
+        colour = (0, 255, 0)
+      elif value == False:
+        colour = (0, 0, 255)
+      else:
+        colour = (255, 255, 255)
+      cv2.putText(outputfinal, text, (x0 + PAD, y), FONT, SCALE, colour, THICKNESS)
+    
+    ## DISPLAYING THE SCREENS
+    cv2.imshow("Handtracker", outputfinal)  # shows capture (actually queues the frame)
     key = cv2.waitKey(25)   # the argument is how many ms it takes for the capture to be fixed on screen
                             # "0" (ms) waits until any key is pressed (returns key pressed if needed)
                             # this is what actually draws the capture on screen
@@ -235,7 +274,7 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
     elif key == ord('s'): show_skeleton = not show_skeleton
     elif key == ord('l'): show_label = not show_label
     elif key == ord('p'): show_pinch = not show_pinch
-    elif key == ord('d'): show_airdrawing = not show_airdrawing
+    elif key == ord('d'): allow_airdrawing = not allow_airdrawing
     elif key == ord('k'): allow_salute = not allow_salute
 
 cap.release() # releases the camera device resource (software and hardware)
