@@ -73,7 +73,12 @@ D12_SALUTE = [True, True, True, False, False] # index, middle and ring fingers u
 
 SONG = str(Path(__file__).parent / "hg_whistle.wav")
 
-ALPHA = 0.8 # used for exponential moving average
+SPEED_ALPHA = 0.5 # used for speed smoothing (with exponential moving average)
+ALPHA_MIN = 0.4
+ALPHA_MAX = 0.9
+SPEED_SLOW = 0.4
+SPEED_FAST = 1.5
+
 PINCH_THRESHOLD_MIN = 0.17  # threshold minimum
 PINCH_THRESHOLD_MAX = 0.25  # threshold maximum
 PALM_THRESHOLD_MIN = -0.15
@@ -118,10 +123,13 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
   start = time.monotonic()
   was_saluting = False
   previous_landmarks = {}
+  prev_raw = {}
   pinching = {}
   canvas = None
   prev_pinch = {}
   cross_positive = {}
+  last_seentime = {}
+  prev_speed = {}
   
   while True:
     ok, frame = cap.read()  # "reads" the capture to see if it was successful (ok) and get the capture (frame)
@@ -153,17 +161,58 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
       ### DETECTION ###
       
       ## SMOOTHING POINTS
+      # raw points
+      raw = [to_pixel(landmark, width, height) for landmark in hand]
+      
+      # speed calculation
+      reference_w = math.dist(raw[5], raw[17]) # distance between index knuckle and pinky knuckle (stable when pinching)
+      reference_h = math.dist(raw[0], raw[9]) # distance between wrist and middle knuckle (stable if hand sideways)
+      reference = max(reference_w, reference_h) # compute reference from raw landmarks to adjust scale
+      
+      has_history = side in prev_raw
+      if has_history:
+        elapsed = current - last_seentime[side]
+      speeds = []
+      for j in range(len(raw)):
+        if has_history and elapsed > 0 and reference > 0:
+          distance = math.dist(raw[j], prev_raw[side][j])
+          speed = (distance / reference) / elapsed
+        else:
+          speed = 0
+        speeds.append(speed)
+
+      smooth_speeds = []
+      alphas = []
+      for j in range(len(raw)):
+        smooth_speed = speeds[j]
+        if side in prev_speed:
+          smooth_speed = SPEED_ALPHA * smooth_speed + (1 - SPEED_ALPHA) * prev_speed[side][j]
+        smooth_speeds.append(smooth_speed)
+        
+        t = (smooth_speed - SPEED_SLOW) / (SPEED_FAST - SPEED_SLOW)
+        t = max(0, min(1, t))
+        
+        alpha = ALPHA_MIN + t * (ALPHA_MAX - ALPHA_MIN) # alpha is calculated per landmark
+        alphas.append(alpha)
+        
+      #print(round(smooth_speeds[0], 2), round(smooth_speeds[8], 2))
+      
+      prev_speed[side] = smooth_speeds
+      prev_raw[side] = raw
+      last_seentime[side] = current
+      
+      # smoothing points
       prev = []
       if side in previous_landmarks: prev = previous_landmarks[side] # obtain landmarks from previous frame
       
       points = []
-      for j, landmark in enumerate(hand): # smoothing loop
-        coord = to_pixel(landmark, width, height)
+      for j in range(len(raw)): # smoothing loop
+        coord = raw[j]
         if side in previous_landmarks: 
           oldcoord = prev[j]
           
-          smoothcoordx = ALPHA * coord[0] + (1 - ALPHA) * oldcoord[0]
-          smoothcoordy = ALPHA * coord[1] + (1 - ALPHA) * oldcoord[1]
+          smoothcoordx = alphas[j] * coord[0] + (1 - alphas[j]) * oldcoord[0]
+          smoothcoordy = alphas[j] * coord[1] + (1 - alphas[j]) * oldcoord[1]
           coord = (smoothcoordx, smoothcoordy)
           
         points.append(coord) # smoothed points (used rather than 'hand')
@@ -176,7 +225,7 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
       pinch = math.dist(points[4], points[8]) # distance between thumb tip and index tip
       reference_w = math.dist(points[5], points[17]) # distance between index knuckle and pinky knuckle (stable when pinching)
       reference_h = math.dist(points[0], points[9]) # distance between wrist and middle knuckle (stable if hand sideways)
-      reference = max(reference_w, reference_h)
+      reference = max(reference_w, reference_h) # compute reference from smoothed landmarks to adjust scale
       ratio = pinch / reference
       # dead zone with hysteresis (prevent flickering)
       if ratio < PINCH_THRESHOLD_MIN: # pinch only happens below a certain threshold
@@ -258,6 +307,9 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
         pinching[st_side] = False
         prev_pinch.pop(st_side, None)
         cross_positive.pop(st_side, None)
+        prev_raw.pop(st_side, None)
+        last_seentime.pop(st_side, None)
+        prev_speed.pop(st_side, None)
         
     if allow_salute:
       if salute_now and not was_saluting: # avoids start playing song if hand stays in salute pose
