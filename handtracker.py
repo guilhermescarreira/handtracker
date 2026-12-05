@@ -33,6 +33,18 @@ options = HandLandmarkerOptions(
   num_hands = 2
 )
 
+# colors:
+WHITE = (255, 255, 255)
+DARK_GREY = (30, 30, 30)
+
+BLUE = (255, 0, 0)
+GREEN = (0, 255, 0)
+RED = (0, 0, 255)
+
+CYAN = (255, 255, 0)
+PURPLE = (255, 0, 255)
+YELLOW = (0, 255, 255)
+
 # variables for the text overlay
 FONT = cv2.FONT_HERSHEY_COMPLEX
 SCALE = 0.8
@@ -64,6 +76,8 @@ SONG = str(Path(__file__).parent / "hg_whistle.wav")
 ALPHA = 0.8 # used for exponential moving average
 PINCH_THRESHOLD_MIN = 0.17  # threshold minimum
 PINCH_THRESHOLD_MAX = 0.25  # threshold maximum
+PALM_THRESHOLD_MIN = -0.15
+PALM_THRESHOLD_MAX = 0.15
 
 # button toggle
 show_skeleton = True
@@ -107,6 +121,7 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
   pinching = {}
   canvas = None
   prev_pinch = {}
+  cross_positive = {}
   
   while True:
     ok, frame = cap.read()  # "reads" the capture to see if it was successful (ok) and get the capture (frame)
@@ -163,6 +178,7 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
       reference_h = math.dist(points[0], points[9]) # distance between wrist and middle knuckle (stable if hand sideways)
       reference = max(reference_w, reference_h)
       ratio = pinch / reference
+      # dead zone with hysteresis (prevent flickering)
       if ratio < PINCH_THRESHOLD_MIN: # pinch only happens below a certain threshold
         pinching[side] = True
       elif ratio > PINCH_THRESHOLD_MAX: # pinch dot only disappears if it raises above a different threshold (to not flicker on a single threshold)
@@ -174,13 +190,29 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
         mid_pinch = ((points[4][0] + points[8][0])/2,
                      (points[4][1] + points[8][1])/2)
         
+      ## PALM FACE DETECTION
+      wrist_index = (points[5][0] - points[0][0], points[5][1] - points[0][1]) # vector between wrist and index knuckle
+      wrist_pinky = (points[17][0] - points[0][0], points[17][1] - points[0][1]) # vector between wrist and pinky knuckle
+      cross = wrist_index[0] * wrist_pinky[1] - wrist_index[1] * wrist_pinky[0] # cross product (changes signs depending if one is on the left/right of the other)
+      cross_norm = cross / reference**2 # normalizes the cross product to avoid changing with scale of hand (closer or farther from camera)
+      # dead zone with hysteresis (prevent flickering)
+      if cross_norm < PALM_THRESHOLD_MIN:
+        cross_positive[side] = False
+      elif cross_norm > PALM_THRESHOLD_MAX:
+        cross_positive[side] = True
+      cross_final = cross_positive.get(side, None)
+      if cross_final is None:
+        is_facingcamera = None
+      else:
+        is_facingcamera = cross_final == (side == 'right') # if cross is positive and right-hand or if cross is negative and left-hand
+        
       ### ACTION ###
-      if allow_salute and is_salute:
+      if allow_salute and is_salute and is_facingcamera:
         salute_now = True
         
       if allow_airdrawing and is_pinching:
         if side in prev_pinch:
-          cv2.line(canvas, to_int(prev_pinch[side]) , to_int(mid_pinch), (0, 255, 0), 2) # draw line between frame pinch dots in canvas
+          cv2.line(canvas, to_int(prev_pinch[side]) , to_int(mid_pinch), GREEN, 2) # draw line between frame pinch dots in canvas
         prev_pinch[side] = mid_pinch
       else:
         prev_pinch.pop(side, None)
@@ -190,33 +222,42 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
         ## BONE LINES
         for connection in HAND_LINES: # line loop
           coord_srt, coord_end = points[connection.start], points[connection.end]
-          cv2.line(mirror_frame, to_int(coord_srt), to_int(coord_end), (255, 255, 0), 2)
+          cv2.line(mirror_frame, to_int(coord_srt), to_int(coord_end), BLUE, 2)
         
         ## JOINT DOTS
         for point in points: # dot loop
-          cv2.circle(mirror_frame, to_int(point) , 5, (255, 0, 0), 2) # draws a circle with frame, coords, radius, color, thickness
+          cv2.circle(mirror_frame, to_int(point) , 5, CYAN, 2) # draws a circle with frame, coords, radius, color, thickness
           # thickness = -1 means it's filled
       
       if show_pinch and is_pinching:
-        cv2.circle(mirror_frame, to_int(mid_pinch) , 5, (0, 255, 0), 2) # draw middle point between thumb tip and index tip
+        cv2.circle(mirror_frame, to_int(mid_pinch) , 5, GREEN, 2) # draw middle point between thumb tip and index tip
       
       if show_label:
+        if is_facingcamera is None:
+          face = '?' 
+        elif is_facingcamera:
+          face = 'palm'
+        else:
+          face = 'away'
         ## HAND TEXT
-        text = side + ' ' + str(sum(fingers))
+        text = side                       # which hand is it
+        text += ' ' + face                # is the hand facing the camera or not
+        text += ' ' + str(sum(fingers))   # how many fingers are up
         (text_w, text_h), baseline = cv2.getTextSize(text, FONT, SCALE, THICKNESS) # text proportions to know background box size
         
         wx, wy = to_int(points[0])
         top_left = (wx, wy + OFFSET)
         bottom_right = (top_left[0] + text_w + 2 * PAD, top_left[1] + text_h + baseline + 2 * PAD)
-        cv2.rectangle(mirror_frame, top_left, bottom_right, (255, 0, 0), -1) # blue rectangle
+        cv2.rectangle(mirror_frame, top_left, bottom_right, BLUE, -1) # blue rectangle
         text_pos = (top_left[0] + PAD, top_left[1] + PAD + text_h)
-        cv2.putText(mirror_frame, text, text_pos, FONT, SCALE, (255, 255, 255), THICKNESS) # white text (which hand + # fingers)
+        cv2.putText(mirror_frame, text, text_pos, FONT, SCALE, WHITE, THICKNESS) # white text (which hand + # fingers)
     
     for st_side in list(previous_landmarks): # cleaning previous landmarks if hand not seen in current frame
       if st_side not in seen:
         previous_landmarks.pop(st_side)
         pinching[st_side] = False
         prev_pinch.pop(st_side, None)
+        cross_positive.pop(st_side, None)
         
     if allow_salute:
       if salute_now and not was_saluting: # avoids start playing song if hand stays in salute pose
@@ -250,17 +291,14 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
     boxw = max(w for (_, _, w, _) in lines) + 2 * PAD
     boxh = len(lines) * LINE_HEIGHT + 2 * PAD
     outputfinal = output.copy()
-    cv2.rectangle(outputfinal, (x0, y0), (x0 + boxw, y0 + boxh), (30, 30, 30), -1)
+    cv2.rectangle(outputfinal, (x0, y0), (x0 + boxw, y0 + boxh), DARK_GREY, -1)
     outputfinal = cv2.addWeighted(outputfinal, 0.6, output, 0.4, 0)
     
     for n, (text, value, w, h) in enumerate(lines):
       y = y0 + PAD + h + n * LINE_HEIGHT               # bottom of line n: start at y0, add PAD, add h, then move down n lines
-      if value:
-        colour = (0, 255, 0)
-      elif value == False:
-        colour = (0, 0, 255)
-      else:
-        colour = (255, 255, 255)
+      if value is None: colour = WHITE
+      elif value: colour = GREEN
+      else: colour = RED
       cv2.putText(outputfinal, text, (x0 + PAD, y), FONT, SCALE, colour, THICKNESS)
     
     ## DISPLAYING THE SCREENS
