@@ -90,6 +90,7 @@ show_label = True
 show_pinch = False
 allow_airdrawing = False
 allow_salute = False
+show_legend = True
 
 def to_pixel(landmark, width, height):
   return (1 - landmark.x) * width, landmark.y * height # 1 - x because the mediapipe image is flipped from the one displayed
@@ -113,6 +114,27 @@ def fingers_up(points):
   fingers.append(math.dist(pinky_mcp, thumb_tip) > math.dist(pinky_mcp, thumb_ip))
   
   return fingers
+
+def draw_skeleton(frame, points):
+  ## BONE LINES
+  for connection in HAND_LINES: # line loop
+    coord_srt, coord_end = points[connection.start], points[connection.end]
+    cv2.line(frame, to_int(coord_srt), to_int(coord_end), BLUE, 2)
+  
+  ## JOINT DOTS
+  for point in points: # dot loop
+    cv2.circle(frame, to_int(point) , 5, CYAN, 2) # draws a circle with frame, coords, radius, color, thickness
+    # thickness is 2 but if thickness = -1 means it's filled
+    
+def draw_label(frame, anchor, text):
+  (text_w, text_h), baseline = cv2.getTextSize(text, FONT, SCALE, THICKNESS) # text proportions to know background box size
+
+  wx, wy = to_int(anchor)
+  top_left = (wx, wy + OFFSET)
+  bottom_right = (top_left[0] + text_w + 2 * PAD, top_left[1] + text_h + baseline + 2 * PAD)
+  cv2.rectangle(frame, top_left, bottom_right, BLUE, -1) # blue rectangle
+  text_pos = (top_left[0] + PAD, top_left[1] + PAD + text_h)
+  cv2.putText(frame, text, text_pos, FONT, SCALE, WHITE, THICKNESS) # white text (which hand + # fingers)
 
 cap = cv2.VideoCapture(0) # the index '0' refers to the main camera of the laptop
                           # if there were other cameras connected via USB, the index would be 1 possibly
@@ -267,16 +289,7 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
         prev_pinch.pop(side, None)
         
       ### DRAWING ###
-      if show_skeleton:
-        ## BONE LINES
-        for connection in HAND_LINES: # line loop
-          coord_srt, coord_end = points[connection.start], points[connection.end]
-          cv2.line(mirror_frame, to_int(coord_srt), to_int(coord_end), BLUE, 2)
-        
-        ## JOINT DOTS
-        for point in points: # dot loop
-          cv2.circle(mirror_frame, to_int(point) , 5, CYAN, 2) # draws a circle with frame, coords, radius, color, thickness
-          # thickness = -1 means it's filled
+      if show_skeleton: draw_skeleton(mirror_frame, points)
       
       if show_pinch and is_pinching:
         cv2.circle(mirror_frame, to_int(mid_pinch) , 5, GREEN, 2) # draw middle point between thumb tip and index tip
@@ -292,14 +305,8 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
         text = side                       # which hand is it
         text += ' ' + face                # is the hand facing the camera or not
         text += ' ' + str(sum(fingers))   # how many fingers are up
-        (text_w, text_h), baseline = cv2.getTextSize(text, FONT, SCALE, THICKNESS) # text proportions to know background box size
         
-        wx, wy = to_int(points[0])
-        top_left = (wx, wy + OFFSET)
-        bottom_right = (top_left[0] + text_w + 2 * PAD, top_left[1] + text_h + baseline + 2 * PAD)
-        cv2.rectangle(mirror_frame, top_left, bottom_right, BLUE, -1) # blue rectangle
-        text_pos = (top_left[0] + PAD, top_left[1] + PAD + text_h)
-        cv2.putText(mirror_frame, text, text_pos, FONT, SCALE, WHITE, THICKNESS) # white text (which hand + # fingers)
+        draw_label(mirror_frame, points[0], text)
     
     for st_side in list(previous_landmarks): # cleaning previous landmarks if hand not seen in current frame
       if st_side not in seen:
@@ -322,36 +329,38 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
     output = mirror_frame.copy()
     output[mask] = canvas[mask] # if there is a canvas pixel, the pixel shown is fully from canvas
     
-    ## STATUS BOX
-    status = [
-      ('s', 'skeleton', show_skeleton),
-      ('l', 'label', show_label),
-      ('p', 'pinch', show_pinch),
-      ('d', 'drawing', allow_airdrawing),
-      ('k', 'salute', allow_salute),
-      ('c', 'clear', None),
-      ('q', 'exit', None)
-    ]
-    
-    lines = []
-    for key, name, value in status:
-      text = f"[{key}] {name:<9}"
-      (w, h), baseline = cv2.getTextSize(text, FONT, SCALE, THICKNESS)
-      lines.append((text, value, w, h))
-      
-    x0 = y0 = 10
-    boxw = max(w for (_, _, w, _) in lines) + 2 * PAD
-    boxh = len(lines) * LINE_HEIGHT + 2 * PAD
+    ## LEGEND BOX
     outputfinal = output.copy()
-    cv2.rectangle(outputfinal, (x0, y0), (x0 + boxw, y0 + boxh), DARK_GREY, -1)
-    outputfinal = cv2.addWeighted(outputfinal, 0.6, output, 0.4, 0)
-    
-    for n, (text, value, w, h) in enumerate(lines):
-      y = y0 + PAD + h + n * LINE_HEIGHT               # bottom of line n: start at y0, add PAD, add h, then move down n lines
-      if value is None: colour = WHITE
-      elif value: colour = GREEN
-      else: colour = RED
-      cv2.putText(outputfinal, text, (x0 + PAD, y), FONT, SCALE, colour, THICKNESS)
+    if show_legend:
+      legend = [
+        ('s', 'skeleton', show_skeleton),
+        ('l', 'label', show_label),
+        ('p', 'pinch', show_pinch),
+        ('d', 'drawing', allow_airdrawing),
+        ('k', 'salute', allow_salute),
+        ('c', 'clear', None),
+        ('q', 'exit', None),
+        ('z', 'hide', None)
+      ]
+      
+      lines = []
+      for key, name, value in legend:
+        text = f"[{key}] {name:<9}"
+        (w, h), baseline = cv2.getTextSize(text, FONT, SCALE, THICKNESS)
+        lines.append((text, value, w, h))
+        
+      x0 = y0 = 10
+      boxw = max(w for (_, _, w, _) in lines) + 2 * PAD
+      boxh = len(lines) * LINE_HEIGHT + 2 * PAD
+      cv2.rectangle(outputfinal, (x0, y0), (x0 + boxw, y0 + boxh), DARK_GREY, -1)
+      outputfinal = cv2.addWeighted(outputfinal, 0.6, output, 0.4, 0)
+      
+      for n, (text, value, w, h) in enumerate(lines):
+        y = y0 + PAD + h + n * LINE_HEIGHT               # bottom of line n: start at y0, add PAD, add h, then move down n lines
+        if value is None: colour = WHITE
+        elif value: colour = GREEN
+        else: colour = RED
+        cv2.putText(outputfinal, text, (x0 + PAD, y), FONT, SCALE, colour, THICKNESS)
     
     ## DISPLAYING THE SCREENS
     cv2.imshow("Handtracker", outputfinal)  # shows capture (actually queues the frame)
@@ -364,6 +373,7 @@ with HandLandmarker.create_from_options(options) as landmarker: # handmarker mod
     elif key == ord('s'): show_skeleton = not show_skeleton
     elif key == ord('l'): show_label = not show_label
     elif key == ord('p'): show_pinch = not show_pinch
+    elif key == ord('z'): show_legend = not show_legend
     elif key == ord('d'): allow_airdrawing = not allow_airdrawing
     elif key == ord('k'): allow_salute = not allow_salute
 
