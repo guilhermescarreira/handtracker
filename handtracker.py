@@ -1,86 +1,40 @@
-import cv2, sys, time, winsound
-import mediapipe as mp
+import cv2, winsound
 import numpy as np
 from pathlib import Path
 
 from handtrack.config import (GREEN, D12_SALUTE, PINCH_THRESHOLD_MIN, PINCH_THRESHOLD_MAX, PALM_THRESHOLD_MIN, PALM_THRESHOLD_MAX)
-from handtrack.geometry import to_pixel, to_int,  pinch_point
+from handtrack.geometry import to_int,  pinch_point
 from handtrack.gestures import fingers_up, pinch_ratio, palm_cross, hysteresis
-from handtrack.smoothing import HandState
 from handtrack.drawing import draw_skeleton, draw_label, draw_legend, overlay_image
+from handtrack.tracker import Tracker
 
-# aliases simpler names to the API's actual names
-BaseOptions = mp.tasks.BaseOptions
-HandLandmarker = mp.tasks.vision.HandLandmarker
-HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
-RunningMode = mp.tasks.vision.RunningMode
-
-# mediapipe options: where to load the model from, what mode should it run on (IMAGE, VIDEO, LIVESTREAM) and number of hands
-options = HandLandmarkerOptions(
-  base_options=BaseOptions(model_asset_path=str(Path(__file__).parent / "hand_landmarker.task")),
-  running_mode=RunningMode.VIDEO,
-  num_hands = 2
-)
+LANDMARKERPATH = str(Path(__file__).parent / "hand_landmarker.task")
 
 SONG = str(Path(__file__).parent / "hg_whistle.wav")
 
 def main():
-  cap = cv2.VideoCapture(0) # the index '0' refers to the main camera of the laptop
-                            # if there were other cameras connected via USB, the index would be 1 possibly
-
-  if not cap.isOpened(): sys.exit("Error while opening the camera")
-
-  with HandLandmarker.create_from_options(options) as landmarker: # handmarker model loads
-    start = time.monotonic()
-    was_saluting = False
-    canvas = None
-    hands = {}
-    
-    # button toggle
-    show_skeleton = True
-    show_label = True
-    show_pinch = False
-    allow_airdrawing = False
-    allow_salute = False
-    show_legend = True
-    
+  was_saluting = False
+  canvas = None
+  
+  # button toggle
+  show_skeleton = True
+  show_label = True
+  show_pinch = False
+  allow_airdrawing = False
+  allow_salute = False
+  show_legend = True
+  
+  with Tracker(LANDMARKERPATH) as tracker:
     while True:
-      ok, frame = cap.read()  # "reads" the capture to see if it was successful (ok) and get the capture (frame)
-      if not ok: break
+      frame, hands = tracker.read()
       
+      if frame is None: break
       if canvas is None: canvas = np.zeros_like(frame)
       
-      mirror_frame = cv2.flip(frame, 1) # 0 flips vertically; any positive flips horizontally; any negative flips both
-      rgbframe = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB) # converts capture BGR color format into used RGB format
-                                                        # sending original (non-flipped) image to mediapipe for correct hands
-      image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgbframe)
-      
-      current = time.monotonic()
-      timestamp_ms = int((current - start) * 1000) # time since beginning
-      
-      result = landmarker.detect_for_video(image, timestamp_ms)
-      #print(len(result.hand_landmarks))    # prints number of hands on screen
-                                            # result.hand_landmarks[i] are the 21 points of hand i
-                                            # result.handedness[i] whether hand i is 'left' or 'right'
-      
-      height, width, _ = mirror_frame.shape
       salute_now = False
-      seen = set() # checks if hand is seen in current frame (if not, the previous landmarks are dropped)
                                 
-      for i, hand in enumerate(result.hand_landmarks):
-        side = (result.handedness[i][0].category_name).lower()  
-        seen.add(side) # 'side' [left|right] hand seen
-        
-        if side not in hands:
-          hands[side] = HandState()
-        state = hands[side]
-        
-        ### DETECTION ###
-        
-        ## SMOOTHING POINTS
-        # raw points
-        raw = [to_pixel(landmark, width, height) for landmark in hand]
-        points = state.smooth(raw, current)
+      for hand in hands:
+        state, side, points = hand, hand.side, hand.points
         
         fingers = fingers_up(points) # checks which fingers are up or down
         is_salute = fingers == D12_SALUTE
@@ -116,10 +70,10 @@ def main():
           state.pen = None
           
         ### DRAWING ###
-        if show_skeleton: draw_skeleton(mirror_frame, points)
+        if show_skeleton: draw_skeleton(frame, points)
         
         if show_pinch and is_pinching:
-          cv2.circle(mirror_frame, to_int(mid_pinch) , 5, GREEN, 2) # draw middle point between thumb tip and index tip
+          cv2.circle(frame, to_int(mid_pinch) , 5, GREEN, 2) # draw middle point between thumb tip and index tip
         
         if show_label:
           if is_facingcamera is None:
@@ -133,11 +87,7 @@ def main():
           text += ' ' + face                # is the hand facing the camera or not
           text += ' ' + str(sum(fingers))   # how many fingers are up
           
-          draw_label(mirror_frame, points[0], text)
-      
-      for lost_side in list(hands): # cleaning previous landmarks if hand not seen in current frame
-        if lost_side not in seen:
-          hands.pop(lost_side)
+          draw_label(frame, points[0], text)
           
       if allow_salute:
         if salute_now and not was_saluting: # avoids start playing song if hand stays in salute pose
@@ -145,7 +95,7 @@ def main():
         was_saluting = salute_now
       
       ## MASK AIR DRAWING
-      output = overlay_image(mirror_frame, canvas)
+      output = overlay_image(frame, canvas)
       
       ## LEGEND BOX
       if show_legend: 
@@ -176,7 +126,6 @@ def main():
       elif key == ord('d'): allow_airdrawing = not allow_airdrawing
       elif key == ord('k'): allow_salute = not allow_salute
 
-  cap.release() # releases the camera device resource (software and hardware)
   cv2.destroyAllWindows() # closes window opened by imshow
   
 if __name__ == '__main__':

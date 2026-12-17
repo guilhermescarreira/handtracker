@@ -3,14 +3,15 @@ from handtrack.config import SPEED_ALPHA, ALPHA_MIN, ALPHA_MAX, SPEED_SLOW, SPEE
 from handtrack.geometry import hand_size
 
 class HandState:
-  def __init__(self):
-    self.points = None          # was previous_landmarks[side]
-    self.raw = None             # was prev_raw[side]
-    self.smooth_speeds = None   # was prev_speed[side]
-    self.last_time = None       # was last_seentime[side]
-    self.pinch_open = None      # was pinch_open[side]
-    self.cross_positive = None  # was cross_positive[side]
-    self.pen = None             # was prev_pinch[side]
+  def __init__(self, side):
+    self.side = side
+    self.points = None
+    self.raw = None
+    self.smooth_speeds = None
+    self.last_time = None
+    self.pinch_open = None
+    self.cross_positive = None
+    self.pen = None
     
   def smooth(self, raw, current):
     reference = hand_size(raw)
