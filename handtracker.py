@@ -93,6 +93,21 @@ class HandState:
     self.pinch_open = None      # was pinch_open[side]
     self.cross_positive = None  # was cross_positive[side]
     self.pen = None             # was prev_pinch[side]
+    
+  def smooth(self, raw, current):
+    reference = hand_size(raw)
+    last_t = self.last_time
+    elapsed = current - last_t if last_t is not None else None
+
+    speeds = point_speeds(raw, self.raw, elapsed, reference)
+    smooth_speeds, alphas = speeds_to_alphas(speeds, self.smooth_speeds)
+    points = ema_points(raw, self.points, alphas)
+    
+    self.smooth_speeds = smooth_speeds
+    self.raw = raw
+    self.last_time = current
+    self.points = points
+    return points
 
 def to_pixel(landmark, width, height):
   return (1 - landmark.x) * width, landmark.y * height # 1 - x because the mediapipe image is flipped from the one displayed
@@ -298,19 +313,7 @@ def main():
         ## SMOOTHING POINTS
         # raw points
         raw = [to_pixel(landmark, width, height) for landmark in hand]
-        
-        reference = hand_size(raw)
-        last_t = state.last_time
-        elapsed = current - last_t if last_t is not None else None
-
-        speeds = point_speeds(raw, state.raw, elapsed, reference)
-        smooth_speeds, alphas = speeds_to_alphas(speeds, state.smooth_speeds)
-        points = ema_points(raw, state.points, alphas)
-        
-        state.smooth_speeds = smooth_speeds
-        state.raw = raw
-        state.last_time = current
-        state.points = points
+        points = state.smooth(raw, current)
         
         fingers = fingers_up(points) # checks which fingers are up or down
         is_salute = fingers == D12_SALUTE
