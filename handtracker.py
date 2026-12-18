@@ -10,7 +10,7 @@ from handtrack.tracker import Tracker
 
 LANDMARKERPATH = str(Path(__file__).parent / "hand_landmarker.task")
 
-SONG = str(Path(__file__).parent / "hg_whistle.wav")
+SONGPATH = str(Path(__file__).parent / "hg_whistle.wav")
 
 def main():
   was_saluting = False
@@ -91,7 +91,7 @@ def main():
           
       if allow_salute:
         if salute_now and not was_saluting: # avoids start playing song if hand stays in salute pose
-          winsound.PlaySound(SONG, winsound.SND_FILENAME | winsound.SND_ASYNC)
+          winsound.PlaySound(SONGPATH, winsound.SND_FILENAME | winsound.SND_ASYNC)
         was_saluting = salute_now
       
       ## MASK AIR DRAWING

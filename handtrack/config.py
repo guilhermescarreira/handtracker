@@ -56,6 +56,7 @@ NEW_HAND_LINES.append(HandLandmarkerConnections.Connection(start=0, end=17))
 # finger comparisons to know if they are up or not
 FINGERS = [(8, 6), (12, 10), (16, 14), (20, 18)]
 D12_SALUTE = [True, True, True, False, False] # index, middle and ring fingers up (pinky and thumb down)
+FIST = [False, False, False, False, False]
 
 SPEED_ALPHA = 0.5 # used for speed smoothing (with exponential moving average)
 ALPHA_MIN = 0.4
