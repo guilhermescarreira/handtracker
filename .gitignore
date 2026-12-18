@@ -1,3 +1,6 @@
+__pycache__/
+*.pyc
 .vscode/
-hand_landmarker.task
-hg_whistle.wav
+*.wav
+ideas.txt
+hand_joints.jpg

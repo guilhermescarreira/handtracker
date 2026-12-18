@@ -1,5 +1,0 @@
-FEATURES
-
-FIXES
-- fix thumb counting when thump is up but tilted towards palm
-- Hunger Games should only play if fingers are upright
