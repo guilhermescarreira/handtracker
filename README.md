@@ -26,7 +26,7 @@ conda activate cv
 python -m pip install -r requirements.txt
 ```
 
-The hand model (`hand_landmarker.task`) is included in the repo.
+The hand model (`utils/hand_landmarker.task`) is included in the repo.
 
 ## Usage
 Full tracker with all features:
@@ -39,6 +39,12 @@ Air drawing only:
 
 ```bash
 python air_drawing.py
+```
+
+Finger-up visualiser (shows the two distances behind each finger's up/down decision):
+
+```bash
+python fingersup.py
 ```
 
 Keys only work while the video window is focused.
@@ -64,9 +70,16 @@ Keys only work while the video window is focused.
 | Fist | Clear canvas |
 | `q` | Quit |
 
+### fingersup.py controls
+
+| Key | Action |
+|-----|--------|
+| `1`–`5` | Select index, middle, ring, pinky, thumb |
+| `q` | Quit |
+
 ### Salute sound
 
-The sound file isn't included. To use the salute, put a `.wav` file named `hg_whistle.wav` in the project root. Without it, the salute is detected but no sound plays.
+The sound file isn't included. To use the salute, put a `.wav` file named `hg_whistle.wav` in the `utils` folder. Without it, the salute is detected but no sound plays.
 
 ## How it works
 - **Scale-free gestures:** distances are divided by the hand's size in the image, so pinch and finger detection work at any distance from the camera.
@@ -83,8 +96,11 @@ handtrack/
 ├── smoothing.py  # adaptive smoothing and per-hand state (HandState)
 ├── drawing.py    # skeleton, labels, overlay, legend
 └── tracker.py    # Tracker: camera + MediaPipe + smoothing in one class
+utils/
+└── hand_landmarker.task   # MediaPipe hand model
 handtracker.py    # full app
 air_drawing.py    # air drawing app
+fingersup.py      # finger-up visualiser
 ```
 
 ## Credits

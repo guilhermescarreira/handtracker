@@ -4,20 +4,12 @@ from handtrack.geometry import hand_size
 
 def fingers_up(points):
   # order will be: index, middle, ring, pinky and thumb
-  wrist = points[0]
-  
   fingers = []
-  for tip, pip in FINGERS:
-    tip_p = points[tip]
+  for base, pip, tip in FINGERS:
+    base_p = points[base]
     pip_p = points[pip]
-    fingers.append(math.dist(wrist, tip_p) > math.dist(wrist, pip_p))
-  
-  pinky_mcp = points[17] # the thumb bends towards the pinky base (not the wrist)
-  #mid_wrist_pinky = ((wrist[0] + pinky_mcp[0])/2, (wrist[1] + pinky_mcp[1])/2)
-  thumb_tip = points[4]
-  thumb_ip = points[3]
-  fingers.append(math.dist(pinky_mcp, thumb_tip) > math.dist(pinky_mcp, thumb_ip))
-  
+    tip_p = points[tip]
+    fingers.append(math.dist(base_p, pip_p) < math.dist(base_p, tip_p))
   return fingers
 
 def pinch_ratio(points):

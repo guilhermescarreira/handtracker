@@ -8,7 +8,7 @@ from handtrack.gestures import pinch_ratio, hysteresis, fingers_up
 from handtrack.drawing import overlay_image
 from handtrack.tracker import Tracker
 
-LANDMARKERPATH = str(Path(__file__).parent / "hand_landmarker.task")
+LANDMARKERPATH = str(Path(__file__).parent / "utils/hand_landmarker.task")
 
 def main():
   canvas = None

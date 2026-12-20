@@ -8,9 +8,9 @@ from handtrack.gestures import fingers_up, pinch_ratio, palm_cross, hysteresis
 from handtrack.drawing import draw_skeleton, draw_label, draw_legend, overlay_image
 from handtrack.tracker import Tracker
 
-LANDMARKERPATH = str(Path(__file__).parent / "hand_landmarker.task")
+LANDMARKERPATH = str(Path(__file__).parent / "utils/hand_landmarker.task")
 
-SONGPATH = str(Path(__file__).parent / "hg_whistle.wav")
+SONGPATH = str(Path(__file__).parent / "utils/hg_whistle.wav")
 
 def main():
   was_saluting = False

@@ -54,7 +54,8 @@ NEW_HAND_LINES.append(HandLandmarkerConnections.Connection(start=0, end=13))
 NEW_HAND_LINES.append(HandLandmarkerConnections.Connection(start=0, end=17))
 
 # finger comparisons to know if they are up or not
-FINGERS = [(8, 6), (12, 10), (16, 14), (20, 18)]
+FINGERS = [(0, 6, 8), (0, 10, 12), (0, 14, 16), (0, 18, 20), (17, 3, 4)]
+FINGER_NAMES = ['index', 'middle', 'ring', 'pinky', 'thumb']
 D12_SALUTE = [True, True, True, False, False] # index, middle and ring fingers up (pinky and thumb down)
 FIST = [False, False, False, False, False]
 

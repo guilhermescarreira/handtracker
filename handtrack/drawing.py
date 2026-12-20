@@ -55,3 +55,8 @@ def draw_legend(legend, frame):
     cv2.putText(frame, text, (x0 + PAD, y), FONT, SCALE, colour, THICKNESS)
     
   return frame
+
+def draw_fingerup_dists(frame, pt1, pt2, pt3, up):
+  color1, color2 = (RED, GREEN) if up else (GREEN, RED)
+  cv2.line(frame, to_int(pt1), to_int(pt2), color1, 2)
+  cv2.line(frame, to_int(pt1), to_int(pt3), color2, 2)
